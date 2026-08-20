@@ -1,0 +1,58 @@
+# syntax=docker/dockerfile:1
+#
+# Open SaaS API server for Railway.
+#
+# Stage 1 runs `wasp build`, which turns app/ into a deployable Node server under
+# app/.wasp/out. Stages 2 and 3 mirror the Dockerfile that `wasp build` generates
+# in that directory, so the produced image is the one upstream intends — we cannot
+# use the generated file directly because Railway builds a single Dockerfile that
+# has to start from the repo, not from generated output.
+#
+# Keep NODE_IMAGE in step with app/.wasp/out/Dockerfile's `FROM` after a Wasp bump.
+
+ARG NODE_IMAGE=node:24.14.1-alpine3.23
+ARG WASP_VERSION=0.25.0
+
+FROM ${NODE_IMAGE} AS wasp-build
+ARG WASP_VERSION
+ENV WASP_TELEMETRY_DISABLE=1
+RUN apk --no-cache -U upgrade \
+ && apk add --no-cache openssl python3 build-base libtool autoconf automake
+RUN npm install -g @wasp.sh/wasp-cli@${WASP_VERSION}
+WORKDIR /src
+COPY app/ ./
+RUN wasp install && wasp build
+
+FROM ${NODE_IMAGE} AS server-builder
+RUN apk --no-cache -U upgrade \
+ && apk add --no-cache openssl python3 build-base libtool autoconf automake
+WORKDIR /app
+# The generated server imports user code with relative paths, so the .wasp/out
+# layout has to be mirrored exactly as it is on disk.
+COPY --from=wasp-build /src/.wasp/out/src ./src
+COPY --from=wasp-build /src/.wasp/out/package.json /src/.wasp/out/package-lock.json ./
+COPY --from=wasp-build /src/.wasp/out/tsconfig.src.json ./
+COPY --from=wasp-build /src/.wasp/out/server .wasp/out/server
+COPY --from=wasp-build /src/.wasp/out/sdk .wasp/out/sdk
+COPY --from=wasp-build /src/.wasp/out/types .wasp/out/types
+COPY --from=wasp-build /src/.wasp/out/libs .wasp/out/libs
+COPY --from=wasp-build /src/.wasp/out/db .wasp/out/db
+RUN npm install && cd .wasp/out/server && npm install
+RUN cd .wasp/out/server && npx prisma generate --schema='../db/schema.prisma'
+RUN cd .wasp/out/server && npm run bundle
+RUN mkdir -p ./.wasp/out/server/node_modules
+
+FROM ${NODE_IMAGE} AS server-production
+RUN apk --no-cache -U upgrade && apk add --no-cache openssl
+ENV NODE_ENV=production
+WORKDIR /app
+# The top-level node_modules carries the Prisma packages `migrate deploy` needs.
+COPY --from=server-builder /app/node_modules ./node_modules
+COPY --from=server-builder /app/.wasp/out/server/node_modules .wasp/out/server/node_modules
+COPY --from=server-builder /app/.wasp/out/server/bundle .wasp/out/server/bundle
+COPY --from=server-builder /app/.wasp/out/server/package*.json .wasp/out/server/
+COPY --from=server-builder /app/.wasp/out/db/ .wasp/out/db/
+WORKDIR /app/.wasp/out/server
+# `start-production` runs `prisma migrate deploy` and then boots the server, so a
+# container that cannot reach Postgres exits instead of serving a broken app.
+ENTRYPOINT ["npm", "run", "start-production"]

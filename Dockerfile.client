@@ -1,0 +1,35 @@
+# syntax=docker/dockerfile:1
+#
+# Open SaaS React client for Railway, served by Caddy.
+#
+# `REACT_APP_API_URL` is a build-time value in Wasp: Vite inlines it into the bundle
+# and it is not read again at runtime. Baking a Railway domain at build time would
+# make the image depend on a reference resolving before the build, so we build with a
+# fixed placeholder URL and rewrite it from the entrypoint on every boot instead.
+# The placeholder has to parse as a URL — Wasp validates the value during the build.
+
+ARG NODE_IMAGE=node:24.14.1-alpine3.23
+ARG CADDY_IMAGE=caddy:2-alpine
+ARG WASP_VERSION=0.25.0
+
+FROM ${NODE_IMAGE} AS client-build
+ARG WASP_VERSION
+ENV WASP_TELEMETRY_DISABLE=1
+RUN apk --no-cache -U upgrade \
+ && apk add --no-cache openssl python3 build-base libtool autoconf automake
+RUN npm install -g @wasp.sh/wasp-cli@${WASP_VERSION}
+WORKDIR /src
+COPY app/ ./
+RUN wasp install && wasp build
+# Must match SERVER_URL_PLACEHOLDER in client/entrypoint.sh.
+RUN REACT_APP_API_URL=https://wasp-server-url.invalid npx vite build
+RUN grep -rl 'wasp-server-url.invalid' .wasp/out/web-app/build > /dev/null \
+    || (echo 'FATAL: placeholder API URL is not present in the client build' && exit 1)
+
+FROM ${CADDY_IMAGE} AS client-production
+COPY --from=client-build /src/.wasp/out/web-app/build /srv
+COPY client/Caddyfile /etc/caddy/Caddyfile
+COPY client/entrypoint.sh /usr/local/bin/railway-entrypoint.sh
+RUN chmod +x /usr/local/bin/railway-entrypoint.sh \
+ && caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+ENTRYPOINT ["/usr/local/bin/railway-entrypoint.sh"]
