@@ -17,10 +17,11 @@ export const head: App["head"] = [
   "<meta name='twitter:image:width' content='800' />",
   "<meta name='twitter:image:height' content='400' />",
   "<meta name='twitter:card' content='summary_large_image' />",
-  // TODO: You can put your Plausible analytics scripts below (https://docs.opensaas.sh/guides/analytics/):
-  // NOTE: Plausible does not use Cookies, so you can simply add the scripts here.
-  // Google, on the other hand, does, so you must instead add the script dynamically
-  // via the Cookie Consent component after the user clicks the "Accept" cookies button.
-  "<script async data-domain='<your-site-id>' src='https://plausible.io/js/script.js'></script>", // for production
-  "<script async data-domain='<your-site-id>' src='https://plausible.io/js/script.local.js'></script>", // for development
+  // RAILWAY: upstream ships two Plausible <script> tags here with a literal
+  // `<your-site-id>` placeholder — so a deployment that never configured analytics
+  // still beacons every page view to plausible.io, and loads the *development*
+  // script in production. Both are removed; add your own tag once you have a site id.
+  // See https://docs.opensaas.sh/guides/analytics/ — Plausible sets no cookies, so its
+  // script can go straight here, while Google Analytics must be injected by the
+  // Cookie Consent component after the visitor accepts.
 ];

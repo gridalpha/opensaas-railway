@@ -36,7 +36,11 @@ Every change is marked with a `RAILWAY:` comment next to it.
    lets a missing analytics or payment provider throw out of the whole job, which leaves the
    admin dashboard with no `DailyStats` row at all — including the user counts, which need no
    third party. Unconfigured providers now contribute zero.
-5. **`app/migrations/` — an initial Prisma migration is committed.** Upstream expects you to
+5. **`src/client/head.wasp.ts` — the hardcoded Plausible scripts are removed.** Upstream
+   ships two `<script src=plausible.io>` tags carrying a literal `<your-site-id>`, so every
+   deployment beacons page views to a third party nobody configured — and one of the two is
+   Plausible's *development* script. Add your own tag once you have a site id.
+6. **`app/migrations/ — an initial Prisma migration is committed.** Upstream expects you to
    run `wasp db migrate-dev` locally, so it ships none, and `prisma migrate deploy` would
    otherwise start the server against an empty schema.
 
