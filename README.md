@@ -40,7 +40,11 @@ Every change is marked with a `RAILWAY:` comment next to it.
    ships two `<script src=plausible.io>` tags carrying a literal `<your-site-id>`, so every
    deployment beacons page views to a third party nobody configured — and one of the two is
    Plausible's *development* script. Add your own tag once you have a site id.
-6. **`app/migrations/ — an initial Prisma migration is committed.** Upstream expects you to
+6. **`src/file-upload/fileUploading.ts` — upload via `XMLHttpRequest`, not `ky`.** Upstream's
+   `onUploadProgress` makes fetch stream the request body, which Chrome will only send over
+   HTTP/2; Railway's object storage speaks HTTP/1.1 only, so every upload failed at TLS with
+   `ERR_ALPN_NEGOTIATION_FAILED`. XHR reports the same progress without a streaming body.
+7. **`app/migrations/ — an initial Prisma migration is committed.** Upstream expects you to
    run `wasp db migrate-dev` locally, so it ships none, and `prisma migrate deploy` would
    otherwise start the server against an empty schema.
 
